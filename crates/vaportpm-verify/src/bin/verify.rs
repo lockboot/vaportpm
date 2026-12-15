@@ -4,8 +4,8 @@
 //!
 //! Reads attestation JSON from a file or stdin, verifies it,
 //! and outputs the verification result as JSON: the verified PCRs, and the attestation's
-//! GPT digests passed through as replay input (the quote does not cover them; a PCR replay
-//! that uses them is checked against the verified PCRs).
+//! GPT digests and boot disk NVMe identity passed through as replay input (the quote does not
+//! cover them; a PCR replay that uses them is checked against the verified PCRs).
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -15,7 +15,7 @@ use std::process::ExitCode;
 use serde::Serialize;
 use vaportpm_verify::{
     normalize_attestation_input, verify_attestation_output, AttestationOutput, CloudProvider,
-    GptDigests, UnixTime, VerificationResult,
+    GptDigests, NvmeIdentity, UnixTime, VerificationResult,
 };
 
 /// JSON-friendly output with hex-encoded binary fields
@@ -27,10 +27,13 @@ struct VerificationResultJson {
     pcrs: BTreeMap<String, BTreeMap<u8, String>>,
     /// The boot disk's H(UEFI_GPT_DATA) per bank, from the attestation (replay input)
     gpt: GptDigests,
+    /// The boot disk's NVMe identity, from the attestation (replay input)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    boot_nvme: Option<NvmeIdentity>,
 }
 
 impl VerificationResultJson {
-    fn new(result: VerificationResult, gpt: GptDigests) -> Self {
+    fn new(result: VerificationResult, gpt: GptDigests, boot_nvme: Option<NvmeIdentity>) -> Self {
         let mut pcr_map = BTreeMap::new();
         for (idx, value) in result.pcrs.values().enumerate() {
             pcr_map.insert(idx as u8, hex::encode(value));
@@ -44,6 +47,7 @@ impl VerificationResultJson {
             provider: result.provider,
             pcrs,
             gpt,
+            boot_nvme,
         }
     }
 }
@@ -83,7 +87,7 @@ fn main() -> ExitCode {
 
     match verify_attestation_output(&output, UnixTime::now()) {
         Ok(result) => {
-            let json_result = VerificationResultJson::new(result, output.gpt);
+            let json_result = VerificationResultJson::new(result, output.gpt, output.boot_nvme);
             println!("{}", serde_json::to_string_pretty(&json_result).unwrap());
             ExitCode::SUCCESS
         }

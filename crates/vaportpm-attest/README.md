@@ -3,11 +3,11 @@
 Produces a self-contained attestation document from a cloud vTPM. The output can be verified offline using [`vaportpm-verify`](../vaportpm-verify/).
 
 ```rust
-use vaportpm_attest::{attest, bootdisk, GptDigests};
+use vaportpm_attest::{attest, bootdisk, BootDisk};
 
 let disk = bootdisk::boot_disk()?; // the one disk with an EFI System Partition
-let gpt = GptDigests::read_device(&disk)?;
-let json = attest(nonce, &gpt)?;
+let boot_disk = BootDisk::read_device(&disk)?; // GPT digests + NVMe identity
+let json = attest(nonce, &boot_disk)?;
 // Send json to verifier
 ```
 
@@ -16,6 +16,7 @@ The library auto-detects the cloud platform (AWS Nitro, GCP Confidential VM) and
 - Platform-specific trust chain (Nitro document or GCP AK certificate)
 - PCR values and nonce for verification
 - The boot disk's GPT digests (`H(UEFI_GPT_DATA)`, sha256 and sha384), read from the disk. Not covered by the quote: they are input for replaying the PCR the firmware's `EV_EFI_GPT_EVENT` extended (PCR5; PCR2 on GCE TDX), and the replayed value is compared with the quoted one. This needs no firmware event log.
+- `boot_nvme`, when the boot disk is NVMe: its Identify Controller model and serial number and its namespace ID, read from sysfs. Not covered by the quote either: firmware names the disk's boot option after them (`UEFI Amazon Elastic Block Store vol0123456789abcdef0 1` on EC2, the serial being the EBS volume ID), and that `Boot####` variable is measured into PCR1, so they are input for replaying PCR1.
 
 ---
 

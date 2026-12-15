@@ -134,7 +134,7 @@ pub use vaportpm_attest::a9n::{
     AttestationContainer, AttestationData, AttestationOutput, EccPublicKeyCoords,
     GcpAttestationData, NitroAttestationData,
 };
-pub use vaportpm_attest::GptDigests;
+pub use vaportpm_attest::{GptDigests, NvmeIdentity};
 
 /// Binary attestation data - all fields already decoded from hex/PEM
 ///
@@ -456,6 +456,7 @@ mod tests {
                 sha256: [0; 32],
                 sha384: [0; 48],
             },
+            boot_nvme: None,
         };
 
         // With the new architecture, decode() fails first when there's no AK pubkey

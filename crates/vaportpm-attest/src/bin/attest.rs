@@ -5,8 +5,8 @@
 //! Usage:
 //!   vaportpm-attest attest [--disk <DISK>] [NONCE_HEX]
 //!                                        Attestation (JSON to stdout), carrying the boot
-//!                                        disk's GPT digests: DISK, else the one disk
-//!                                        with an EFI System Partition
+//!                                        disk's GPT digests and NVMe identity: DISK, else
+//!                                        the one disk with an EFI System Partition
 //!   vaportpm-attest derive <LABEL> <LEN> [--exclude <PCRS>]
 //!                                        PCR-bound key derivation (hex to stdout)
 //!
@@ -24,7 +24,7 @@
 use std::io::{self, IsTerminal, Read};
 use std::path::Path;
 use std::process::ExitCode;
-use vaportpm_attest::{attest, bootdisk, DeriveOps, GptDigests, Tpm};
+use vaportpm_attest::{attest, bootdisk, BootDisk, DeriveOps, Tpm};
 
 const ALL_PCRS: &[u8] = &[
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
@@ -76,10 +76,10 @@ fn cmd_attest(args: &[String]) -> ExitCode {
             }
         },
     };
-    let gpt = match GptDigests::read_device(&disk) {
-        Ok(g) => g,
+    let boot_disk = match BootDisk::read_device(&disk) {
+        Ok(d) => d,
         Err(e) => {
-            eprintln!("error: GPT of {}: {:#}", disk.display(), e);
+            eprintln!("error: {}: {:#}", disk.display(), e);
             return ExitCode::FAILURE;
         }
     };
@@ -91,7 +91,7 @@ fn cmd_attest(args: &[String]) -> ExitCode {
         }
     };
 
-    match attest(&nonce, &gpt) {
+    match attest(&nonce, &boot_disk) {
         Ok(json) => {
             println!("{}", json);
             ExitCode::SUCCESS
