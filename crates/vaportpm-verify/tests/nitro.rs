@@ -11,7 +11,7 @@ use std::time::Duration;
 use vaportpm_verify::{
     verify_attestation_output, verify_decoded_attestation_output, ChainValidationReason,
     CloudProvider, DecodedAttestationOutput, DecodedPlatformAttestation, EccPublicKeyCoords,
-    InvalidAttestReason, PcrAlgorithm, UnixTime, VerifyError,
+    InvalidAttestReason, NvmeIdentity, PcrAlgorithm, UnixTime, VerifyError,
 };
 
 use vaportpm_verify::AttestationOutput;
@@ -50,6 +50,33 @@ fn test_nitro_fixture_verifies() {
     assert_eq!(result.nonce.as_slice(), expected_nonce.as_slice());
 
     assert_eq!(result.pcrs.algorithm(), PcrAlgorithm::Sha384);
+}
+
+/// `boot_nvme` is replay input, not covered by the quote: the fixture (made before the field
+/// existed) parses without it, and with it added it parses, carries the identity, and still
+/// verifies.
+#[test]
+fn test_nitro_boot_nvme_is_replay_input() {
+    assert_eq!(load_nitro_fixture().boot_nvme, None);
+
+    let mut doc: serde_json::Value =
+        serde_json::from_str(include_str!("../test-nitro-fixture.json")).unwrap();
+    doc["boot_nvme"] = serde_json::json!({
+        "model": "Amazon Elastic Block Store",
+        "serial": "vol0c8fc8e080a0ad8a6",
+        "nsid": 1
+    });
+    let output: AttestationOutput = serde_json::from_value(doc).unwrap();
+    assert_eq!(
+        output.boot_nvme,
+        Some(NvmeIdentity {
+            model: "Amazon Elastic Block Store".into(),
+            serial: "vol0c8fc8e080a0ad8a6".into(),
+            nsid: 1,
+        })
+    );
+    verify_attestation_output(&output, nitro_fixture_time())
+        .expect("boot_nvme is not covered by the quote");
 }
 
 // =============================================================================

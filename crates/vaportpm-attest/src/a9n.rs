@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::cert::{der_to_pem, fetch_cert_chain, CertFetcher, DER_SEQUENCE_LONG};
 use crate::gpt::GptDigests;
+use crate::nvme::NvmeIdentity;
 use crate::{KeyOps, NsmOps, NvOps, PcrOps, PublicKey, Tpm, TPM_RH_ENDORSEMENT};
 
 /// GCP AK certificate NV index (ECC)
@@ -47,6 +48,32 @@ pub struct AttestationOutput {
     /// firmware's `EV_EFI_GPT_EVENT` extended (PCR5, or PCR2 on GCE TDX), which the quote does
     /// cover. Present whether or not the platform measures the GPT.
     pub gpt: GptDigests,
+    /// The boot disk's NVMe identity, read when the attestation was made; absent when the
+    /// boot disk is not NVMe. Not covered by the quote: it is input for replaying the
+    /// firmware's boot-option variable for that disk (`EV_EFI_VARIABLE_BOOT`, PCR1; EC2 names
+    /// the option after the EBS volume ID), which the quote does cover.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boot_nvme: Option<NvmeIdentity>,
+}
+
+/// What an attestation carries about the boot disk, as replay input (see
+/// [`AttestationOutput::gpt`] and [`AttestationOutput::boot_nvme`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BootDisk {
+    pub gpt: GptDigests,
+    pub nvme: Option<NvmeIdentity>,
+}
+
+#[cfg(feature = "std")]
+impl BootDisk {
+    /// The GPT digests and NVMe identity of a block device (or the GPT digests of a disk
+    /// image file).
+    pub fn read_device(path: &std::path::Path) -> Result<Self> {
+        Ok(BootDisk {
+            gpt: GptDigests::read_device(path)?,
+            nvme: NvmeIdentity::read_device(path)?,
+        })
+    }
 }
 
 /// ECC public key coordinates
@@ -123,7 +150,8 @@ fn is_gcp_tpm(tpm: &mut Tpm) -> bool {
 ///
 /// # Arguments
 /// * `nonce` - User-provided nonce/challenge to include in attestation
-/// * `gpt` - The boot disk's GPT digests, carried as replay input (see [`AttestationOutput::gpt`])
+/// * `disk` - The boot disk's GPT digests and NVMe identity, carried as replay input (see
+///   [`AttestationOutput::gpt`], [`AttestationOutput::boot_nvme`])
 ///
 /// # Returns
 /// JSON-encoded attestation document containing all attestation data
@@ -136,7 +164,7 @@ fn is_gcp_tpm(tpm: &mut Tpm) -> bool {
 pub fn attest_with(
     tpm: &mut Tpm,
     nonce: &[u8],
-    gpt: &GptDigests,
+    disk: &BootDisk,
     fetcher: &dyn CertFetcher,
 ) -> Result<String> {
     // Step 1: Detect platform
@@ -233,7 +261,8 @@ pub fn attest_with(
         pcrs: pcrs_by_alg,
         ak_pubkeys: signing_key_public_keys,
         attestation,
-        gpt: gpt.clone(),
+        gpt: disk.gpt.clone(),
+        boot_nvme: disk.nvme.clone(),
     };
 
     let json = serde_json::to_string_pretty(&output)?;
@@ -241,12 +270,12 @@ pub fn attest_with(
     Ok(json)
 }
 
-/// Convenience std entrypoint: open /dev/tpm0 and use the built-in HTTP fetcher. `gpt` is
-/// the boot disk's ([`GptDigests::read_device`]).
+/// Convenience std entrypoint: open /dev/tpm0 and use the built-in HTTP fetcher. `disk` is
+/// the boot disk's ([`BootDisk::read_device`]).
 #[cfg(feature = "http-fetch")]
-pub fn attest(nonce: &[u8], gpt: &GptDigests) -> Result<String> {
+pub fn attest(nonce: &[u8], disk: &BootDisk) -> Result<String> {
     let mut tpm = Tpm::open_direct()?;
-    attest_with(&mut tpm, nonce, gpt, &crate::cert::StdHttpFetcher)
+    attest_with(&mut tpm, nonce, disk, &crate::cert::StdHttpFetcher)
 }
 
 /// Nitro attestation path: create restricted AK and use TPM2_Quote

@@ -40,6 +40,7 @@ pub mod gpt;
 #[cfg(feature = "attest")]
 pub mod nsm;
 pub mod nv;
+pub mod nvme;
 pub mod pcr;
 #[cfg(feature = "attest")]
 pub mod roots;
@@ -50,6 +51,7 @@ pub use derive::DeriveOps;
 pub use ek::KeyOps;
 pub use gpt::GptDigests;
 pub use nv::NvOps;
+pub use nvme::NvmeIdentity;
 pub use pcr::PcrOps;
 
 #[cfg(feature = "attest")]
@@ -58,7 +60,7 @@ pub use nsm::NsmOps;
 // Attestation core: attest_with takes a &mut Tpm and a CertFetcher, so it works in
 // no_std/UEFI with a caller-supplied transport + fetcher.
 #[cfg(feature = "attest")]
-pub use a9n::attest_with;
+pub use a9n::{attest_with, BootDisk};
 #[cfg(feature = "attest")]
 pub use cert::{der_to_pem, extract_aki, extract_ski, pem_to_der, CertFetcher};
 
